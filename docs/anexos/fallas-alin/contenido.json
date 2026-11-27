@@ -1,0 +1,726 @@
+[
+  {
+    "type": "text",
+    "text": "Reporte de fallas resueltas · Docker Rangers",
+    "style": "Ttulo1"
+  },
+  {
+    "type": "text",
+    "text": "27 de noviembre de 2026 · Claudia Alin Rojas Jiménez",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Resumen",
+    "style": "Ttulo2"
+  },
+  {
+    "type": "text",
+    "text": "Resolvimos tres fallas de componentes y un defecto de seguridad en la versión distribuida de Docker Rangers. En los escenarios registrados, al recuperar las dependencias, la compra termina una sola vez y el stock se descuenta una sola vez. La web reintenta dentro de su límite temporal sin repetir el clic de compra. La versión evaluada es la rama caida-usuarios del repositorio del equipo; los cambios son los commits de @Alin021002RJ.",
+    "style": ""
+  },
+  {
+    "type": "table",
+    "rows": [
+      [
+        "#",
+        "Problema",
+        "Tipo",
+        "Resultado después del arreglo"
+      ],
+      [
+        "1",
+        "Inventario no responde a Pedidos",
+        "Falla parcial",
+        "El pedido queda PENDIENTE y la web lo sigue hasta CONFIRMADO sin recargar"
+      ],
+      [
+        "2",
+        "Se cae el servicio Pedidos",
+        "Falla de proceso",
+        "Docker lo reinicia solo y la web reintenta con la misma llave: un solo pedido"
+      ],
+      [
+        "3",
+        "Se cae el servicio Usuarios",
+        "Falla de proceso",
+        "El catálogo sigue; sesión y compra reintentan solas al volver Usuarios"
+      ],
+      [
+        "4",
+        "Cerrar sesión no invalidaba el token",
+        "Defecto de seguridad",
+        "El token cerrado recibe 401 en Usuarios y en Pedidos"
+      ]
+    ]
+  },
+  {
+    "type": "text",
+    "text": "La caída de una réplica de Inventario la resolvió Josué (reintento del gateway en 502/504) y no se repite aquí.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Cómo se probó",
+    "style": "Ttulo2"
+  },
+  {
+    "type": "text",
+    "text": "Cada falla se trabajó en tres fases con la misma provocación, para que la comparación sea directa:",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Antes: se provoca la falla con el código original y se anota qué ve el usuario, qué dicen los logs y qué código HTTP llega.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Arreglo: se aplica el cambio en una rama propia (pedido-pendiente, caida-pedidos, caida-usuarios).",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Después: se repite exactamente la misma falla y se compara.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Entorno: Windows con Docker Desktop (WSL 2), docker compose -f compose.distribuido.yml up --build -d --wait, tienda en http://localhost:18091/ y DevTools en Network. Cada falla tiene además una prueba automática en tests/ que guarda su salida en evidencia/.",
+    "style": ""
+  },
+  {
+    "type": "table",
+    "rows": [
+      [
+        "Falla",
+        "Cómo se provoca",
+        "Cómo se recupera"
+      ],
+      [
+        "Inventario no responde",
+        "docker compose -f compose.distribuido.yml stop inventario-lb",
+        "start inventario-lb"
+      ],
+      [
+        "Cae Pedidos",
+        "docker compose -f compose.distribuido.yml exec pedidos sh -c \"kill 1\"",
+        "Solo (antes: start pedidos a mano)"
+      ],
+      [
+        "Cae Usuarios",
+        "docker compose -f compose.distribuido.yml stop usuarios",
+        "start usuarios (y kill 1 para el reinicio automático)"
+      ]
+    ]
+  },
+  {
+    "type": "text",
+    "text": "Falla 1 · Inventario no responde a Pedidos",
+    "style": "Ttulo2"
+  },
+  {
+    "type": "text",
+    "text": "Con Inventario inaccesible, la compra ya no se pierde: queda PENDIENTE (202) y, cuando Inventario vuelve, la web la muestra CONFIRMADA sola, con el stock descontado una vez.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Qué pasa por dentro. Pedidos guarda el pedido como PENDIENTE antes de llamar a Inventario. Si la reserva falla, el circuit breaker cuenta la falla (tras 3 se abre 10 s) y el pedido se reprograma con espera creciente de 2, 4, 8, 16 y 30 s. Un trabajador lo retoma, y la reserva lleva el id del pedido, así que repetirla no descuenta dos veces.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Antes",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "La compra respondió 202 Accepted y la web mostró \"Pedido … · PENDIENTE\".",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Logs de Pedidos: saga_pendiente y NoDisponible: Circuito abierto; /health seguía en 200.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Al hacer start inventario-lb, el trabajador terminó el pedido en CONFIRMADO y el stock del teclado bajó 1.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Problema: la web se quedó en \"PENDIENTE\" hasta presionar \"Actualizar pedidos\".",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Antes: la compra responde 202 y la web se queda en PENDIENTE (ver Network a la derecha).",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image1.png"
+  },
+  {
+    "type": "text",
+    "text": "Antes: logs de Pedidos con saga_pendiente y NoDisponible: Circuito abierto; /health sigue respondiendo 200.",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image2.png"
+  },
+  {
+    "type": "text",
+    "text": "Arreglo",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "Archivo web/assets/tienda.js, función seguirPedido(): si la compra regresa PENDIENTE o COMPENSANDO, la web consulta GET /api/pedidos/{id} cada 2 s.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "while (ESTADOS_EN_CURSO.has(actual.estado)) {\n  // muestra \"esperando a Inventario (N s) · último intento: <motivo>…\"\n  await esperar(ESPERA_SEGUIMIENTO_MS);            // 2 s\n  const { datos } = await solicitar(\"/api/pedidos/\" + actual.id, { sesion });\n  actual = datos;\n  cargarPedidos();\n}\n// estado final: CONFIRMADO, RECHAZADO o REVISION_PENDIENTE → recarga catálogo y pedidos",
+    "style": "Code"
+  },
+  {
+    "type": "text",
+    "text": "Se detiene al llegar a un estado final, al cerrar sesión, con otra compra o a los 3 minutos. Si una consulta falla por red, pregunta en la siguiente vuelta. No hubo que tocar el backend.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Después",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "Mientras Inventario está caído, la web muestra el contador de segundos y el último motivo (\"Circuito abierto\").",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Al hacer start inventario-lb, cambia sola a CONFIRMADO en segundos, y el stock baja una sola vez.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Después: con Inventario caído, la web cuenta los segundos y muestra el último motivo (\"esperando a Inventario (37 s) · último intento: Circuito abierto\").",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image3.png"
+  },
+  {
+    "type": "text",
+    "text": "Después: al volver Inventario cambia sola a CONFIRMADO; el teclado baja de 16 a 15 en existencia.",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image4.png"
+  },
+  {
+    "type": "text",
+    "text": "Falla 2 · Se cae el servicio Pedidos",
+    "style": "Ttulo2"
+  },
+  {
+    "type": "text",
+    "text": "Si el proceso de Pedidos muere, ahora Docker lo levanta solo y la web reintenta la compra con la misma llave de idempotencia: queda un solo pedido y un solo descuento.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Antes",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "Tras kill 1, docker compose ps -a pedidos mostró Exited (0) y se quedó apagado: el compose no tenía política de reinicio.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "La compra en la web mostró HTTP 504 y no reintentó: el usuario no sabía si había comprado.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Hubo que hacer start pedidos a mano y volver a presionar \"Comprar\". Ahí sí quedó un solo pedido, porque la web conservó la llave.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Antes: después de kill 1, Pedidos queda en Exited (0) y sigue así minutos después.",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image5.png"
+  },
+  {
+    "type": "text",
+    "text": "Antes: la compra falla con HTTP 504 (\"La solicitud falló\") y la web no reintenta.",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image6.png"
+  },
+  {
+    "type": "text",
+    "text": "Arreglo",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "1. Reinicio automático, en compose.distribuido.yml, en los 8 servicios (5 líneas: plantillas x-sql y x-api, más mongo, inventario-lb y gateway):",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "x-api: &api\n  restart: unless-stopped",
+    "style": "Code"
+  },
+  {
+    "type": "text",
+    "text": "Se eligió unless-stopped porque reinicia aunque el proceso termine con código 0 (kill 1 termina limpio y on-failure no lo habría levantado) y respeta un docker compose stop hecho a mano.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "2. Reintento con la misma llave, en web/assets/tienda.js, función comprar():",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "const esFallaTemporal = (error) => !error.status || [502, 503, 504].includes(error.status);\n// dentro de comprar(): la llave se calcula una vez y se reutiliza en cada intento\nwhile (true) {\n  try { const { datos } = await solicitar(\"/api/pedidos\", { body: compra, sesion, clave }); /* éxito */ return; }\n  catch (error) {\n    if (!esFallaTemporal(error) || Date.now() - inicio >= LIMITE_REINTENTO_MS) { /* mensaje final */ return; }\n    // \"Pedidos no responde (HTTP 504); reintentando con la misma llave · intento N…\"\n    await esperar(ESPERA_REINTENTO_MS);   // 2 s, hasta 3 minutos\n  }\n}",
+    "style": "Code"
+  },
+  {
+    "type": "text",
+    "text": "No hay compra doble porque, si el primer intento sí quedó guardado antes de morir, el reintento con la misma llave encuentra ese pedido (UNIQUE(usuario_id, clave) en PostgreSQL) y lo devuelve.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Después",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "La web mostró \"Pedidos no responde (HTTP 504); reintentando con la misma llave · intento N…\" y después \"CONFIRMADO · tras N intentos con la misma llave\", sin tocar nada.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Prueba tests/caida_pedidos.py: 7 intentos en 30 s (3 × 502, 3 × 504, 1 × 201), Docker reinició Pedidos solo (reinicios 3 → 4), un solo pedido, stock 5 → 4.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "502 y 504 los genera el gateway: 502 cuando la conexión se rechaza; 504 cuando la IP anterior no contesta y vence su proxy_connect_timeout de 2 s.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Después: el compose tiene restart: unless-stopped; tras kill 1, Pedidos vuelve solo (Up 2 minutes (healthy), reinicios=1).",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image7.png"
+  },
+  {
+    "type": "text",
+    "text": "Después: la compra termina CONFIRMADA sin intervención.",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image8.png"
+  },
+  {
+    "type": "text",
+    "text": "Salida de python tests\\caida_pedidos.py --guardar (evidencia/prueba-caida-pedidos.txt):",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Caída de Pedidos · http://localhost:18091\nProducto de prueba caida-66d2e3ae con stock 5; llave 6e6d9e18…\nSe mata el proceso de Pedidos (kill 1) y se intenta comprar mientras está caído\n  Intentos con la misma llave: 7 en 30.0 s → 3 × HTTP 502, 3 × HTTP 504, 1 × HTTP 201\n  [OK ] Hubo al menos un intento fallido mientras Pedidos estaba caído\n  [OK ] La compra terminó aceptada al volver Pedidos: HTTP 201\n  [OK ] El pedido quedó CONFIRMADO: CONFIRMADO\n  [OK ] Docker reinició Pedidos solo (restart: unless-stopped): reinicios 3 → 4, estado running\n  [OK ] Hay un solo pedido para esa compra: 1 pedido(s)\n  [OK ] El stock bajó una sola vez: 5 → 4\nAPROBADA: Pedidos volvió solo y la compra se hizo una sola vez con la misma llave.",
+    "style": "Code"
+  },
+  {
+    "type": "text",
+    "text": "Falla 3 · Se cae el servicio Usuarios",
+    "style": "Ttulo2"
+  },
+  {
+    "type": "text",
+    "text": "Con Usuarios caído, el catálogo sigue funcionando y la web ahora dice qué servicio falla y reintenta sola el inicio de sesión, el registro y la compra hasta que Usuarios vuelve.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Por qué afecta a las compras. Pedidos verifica la sesión con Usuarios en cada petición. Si Usuarios no contesta, Pedidos responde 503 \"No se pudo verificar la sesión\". Es el costo de que el cierre de sesión sea inmediato (sección del defecto adicional).",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Antes",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "\"Actualizar catálogo\" funcionaba: Inventario no depende de Usuarios.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "La compra decía \"Pedidos no responde (HTTP 503)\": culpaba al servicio equivocado.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "\"Entrar\" fallaba con un error genérico (502/504) y no reintentaba.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "En una primera prueba del arreglo, la web se rindió porque el límite era de 60 s y Usuarios tardó más en volver; se subió a 3 minutos.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Antes: la compra culpaba a Pedidos (\"Pedidos no responde (HTTP 503)\") y \"Mis pedidos\" solo decía \"No se pudo verificar la sesión\".",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image9.png"
+  },
+  {
+    "type": "text",
+    "text": "Antes: \"Entrar\" falla con HTTP 504 y no reintenta.",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image10.png"
+  },
+  {
+    "type": "text",
+    "text": "Arreglo",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "Archivo web/assets/tienda.js:",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "// Reconoce el 503 de Pedidos cuando el que no contesta es Usuarios\nconst fallaDeUsuarios = (error) => error.status === 503 && /verificar la sesi/i.test(error.message);\n\n// Repite una acción mientras la falla sea temporal, cada 2 s, hasta 3 minutos\nasync function conReintentos(accion, avisar) { /* … */ }\n\n// Inicio de sesión con reintento\nconst { datos } = await conReintentos(() => solicitar(\"/api/sesiones\", { body: login }), avisar);",
+    "style": "Code"
+  },
+  {
+    "type": "text",
+    "text": "Mensajes: \"Usuarios no responde: no se puede verificar tu sesión\" en la compra y en \"Mis pedidos\"; \"Usuarios no responde (HTTP 502); reintentando · intento N…\" al iniciar sesión.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Registro no idempotente: si un intento sí creó la cuenta pero la respuesta se perdió, el reintento recibe 409 \"correo ya registrado\". La web lo toma como cuenta creada y sigue con el inicio de sesión; si la cuenta fuera de otra persona, la contraseña no coincide y el servidor responde 401.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "LIMITE_REINTENTO_MS = 3 * 60 * 1000.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Después",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "Con Usuarios apagado, la compra y el inicio de sesión muestran \"reintentando · intento N…\"; al hacer start usuarios, la compra queda CONFIRMADA y la sesión entra sin volver a presionar.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Prueba tests/caida_usuarios.py (APROBADA):",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "table",
+    "rows": [
+      [
+        "Momento",
+        "Resultado"
+      ],
+      [
+        "Usuarios apagado",
+        "Catálogo 200; compra 503; iniciar sesión 504; consultar pedidos 503"
+      ],
+      [
+        "Usuarios de vuelta",
+        "Sesión en 2.2 s; la misma compra con la misma llave → 201, CONFIRMADO, un solo pedido, stock 5 → 4"
+      ],
+      [
+        "kill 1",
+        "Docker lo reinició solo (0 → 1); sesión de vuelta en 2.1 s"
+      ]
+    ]
+  },
+  {
+    "type": "text",
+    "text": "Después: el inicio de sesión reintenta solo (\"Usuarios no responde (HTTP 504); reintentando · intento 3…\").",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image11.png"
+  },
+  {
+    "type": "text",
+    "text": "Después: al volver Usuarios, la sesión entra sola (en Network, varios 504 y 502 y luego 200).",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image12.png"
+  },
+  {
+    "type": "text",
+    "text": "Después: la compra queda CONFIRMADA \"tras 8 intentos con la misma llave\".",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image13.png"
+  },
+  {
+    "type": "text",
+    "text": "Salida de python tests\\caida_usuarios.py --guardar (evidencia/prueba-caida-usuarios.txt):",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Caída de Usuarios · http://localhost:18091\nProducto de prueba usuarios-2236130f con stock 5; llave d3a08e95…\nCon Usuarios apagado (docker compose stop usuarios)\n  [OK ] El catálogo sigue respondiendo (Inventario no depende de Usuarios): HTTP 200\n  [OK ] Comprar: Pedidos no puede verificar la sesión (503): HTTP 503 No se pudo verificar la sesión\n  [OK ] Iniciar sesión no está disponible: HTTP 504\n  [OK ] Consultar pedidos tampoco (503): HTTP 503\nSe vuelve a encender Usuarios (docker compose start usuarios)\n  [OK ] Iniciar sesión vuelve a funcionar: en 2.2 s\n  [OK ] La misma compra, con la misma llave, se acepta al volver: HTTP 201\n  [OK ] El pedido quedó CONFIRMADO: CONFIRMADO\n  [OK ] Hay un solo pedido para esa compra: 1 pedido(s)\n  [OK ] El stock bajó una sola vez: 5 → 4\nCaída real del proceso (kill 1)\n  [OK ] Docker reinició Usuarios solo (restart: unless-stopped): reinicios 0 → 1, estado running\n  [OK ] Iniciar sesión vuelve a funcionar sin intervención: en 2.1 s\nAPROBADA: sin Usuarios no se compra ni se inicia sesión, pero el catálogo sigue; al volver, la misma llave crea un solo pedido y Docker lo reinicia solo.",
+    "style": "Code"
+  },
+  {
+    "type": "text",
+    "text": "Defecto adicional · Cerrar sesión en el servidor",
+    "style": "Ttulo2"
+  },
+  {
+    "type": "text",
+    "text": "No es una falla de un componente sino un defecto de seguridad: el botón \"Cerrar sesión\" solo borraba el token del navegador, y en la base seguía válido 8 horas. Ahora se invalida en el servidor y deja de servir en todos los servicios.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Antes",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "Después de \"Cerrar sesión\", el mismo token seguía funcionando en Usuarios y en Pedidos hasta vencer.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Arreglo",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "Archivo dist/usuarios.py:",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "@router.delete('/sesiones', status_code=204)\ndef cerrar_sesion(auth = Depends(bearer)):\n    if auth is None:\n        raise HTTPException(401, 'Se requiere sesión')\n    token_hash = hashlib.sha256(auth.credentials.encode()).hexdigest()\n    with engine.begin() as c:\n        c.execute(text('DELETE FROM sesiones WHERE token_hash=:hash'), {'hash': token_hash})\n    return Response(status_code=204)",
+    "style": "Code"
+  },
+  {
+    "type": "text",
+    "text": "En web/assets/tienda.js, cerrarSesion() llama a DELETE /api/sesiones antes de limpiar el navegador. No hubo que tocar Pedidos: Pedidos no guarda sesiones, le pregunta a Usuarios en cada petición.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Después",
+    "style": "Ttulo3"
+  },
+  {
+    "type": "text",
+    "text": "Prueba tests/cerrar_sesion.py (APROBADA, 11 casos):",
+    "style": ""
+  },
+  {
+    "type": "table",
+    "rows": [
+      [
+        "Acción",
+        "Respuesta"
+      ],
+      [
+        "DELETE /api/sesiones sin token",
+        "401"
+      ],
+      [
+        "DELETE /api/sesiones con token",
+        "204"
+      ],
+      [
+        "Perfil en Usuarios con el token cerrado",
+        "401"
+      ],
+      [
+        "Mis pedidos en Pedidos con el token cerrado",
+        "401"
+      ],
+      [
+        "Cerrar otra vez (idempotente)",
+        "204"
+      ],
+      [
+        "Iniciar sesión de nuevo",
+        "200"
+      ]
+    ]
+  },
+  {
+    "type": "text",
+    "text": "Decisión de diseño. Sesiones guardadas en el servidor en lugar de JWT: el cierre es inmediato en todos los servicios, a cambio de una llamada extra por petición y de que, si cae Usuarios, Pedidos no pueda verificar a nadie (falla 3).",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Después: en Network, DELETE /api/sesiones responde 204 No Content a través del gateway (nginx).",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image14.png"
+  },
+  {
+    "type": "text",
+    "text": "Después: salida de tests/cerrar_sesion.py, APROBADA.",
+    "style": ""
+  },
+  {
+    "type": "image",
+    "path": "image15.png"
+  },
+  {
+    "type": "text",
+    "text": "Antes contra después",
+    "style": "Ttulo2"
+  },
+  {
+    "type": "text",
+    "text": "Los arreglos automatizan el seguimiento o reintento de las compras en los escenarios registrados. El cierre de sesión agrega revocación en el servidor. La recuperación de dependencias detenidas manualmente requiere su arranque.",
+    "style": ""
+  },
+  {
+    "type": "table",
+    "rows": [
+      [
+        "Caso",
+        "Antes",
+        "Después",
+        "Prueba automática"
+      ],
+      [
+        "Inventario no responde",
+        "Web atorada en PENDIENTE; había que recargar",
+        "Cambia sola a CONFIRMADO; stock −1 una vez",
+        "Capturas (y tests/distribuido.py del equipo)"
+      ],
+      [
+        "Cae Pedidos",
+        "Exited (0); 504 sin reintento",
+        "Reinicio automático; reintento con la misma llave; 1 pedido",
+        "tests/caida_pedidos.py"
+      ],
+      [
+        "Cae Usuarios",
+        "Mensaje culpaba a Pedidos; sin reintento de sesión",
+        "Mensajes correctos; sesión y compra se recuperan solas",
+        "tests/caida_usuarios.py"
+      ],
+      [
+        "Cerrar sesión",
+        "Token válido 8 h después de cerrar",
+        "401 en Usuarios y Pedidos; DELETE idempotente",
+        "tests/cerrar_sesion.py"
+      ]
+    ]
+  },
+  {
+    "type": "text",
+    "text": "Las tres ideas que sostienen los arreglos:",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Guardar antes de llamar a otro servicio. El pedido existe en PostgreSQL antes de tocar Inventario, así que una caída no lo pierde y el trabajador lo retoma.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "La misma llave hace seguro reintentar. Reintentar una compra, una reserva o un cierre de sesión no repite su efecto.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Un límite y un mensaje claro. La web reintenta 3 minutos y luego lo dice; la siguiente compra usa la misma llave.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Para reproducir cada prueba: python tests\\<nombre>.py --guardar con el sistema levantado. Las pruebas apagan contenedores; no se corren durante la presentación.",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Límites que siguen abiertos",
+    "style": "Ttulo2"
+  },
+  {
+    "type": "text",
+    "text": "Los arreglos hacen que el sistema se recupere solo, pero no eliminan los puntos únicos de falla:",
+    "style": ""
+  },
+  {
+    "type": "text",
+    "text": "Una sola instancia de Pedidos y de Usuarios. Mientras se reinician (unos 30 s en el caso de Pedidos) nadie puede comprar. Siguiente paso: dos réplicas de cada uno detrás del balanceador, como Inventario; el candado por pedido ya evita que dos réplicas procesen el mismo.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "Un solo MongoDB, un solo gateway y PostgreSQL sin réplica. Si cae MongoDB, las dos réplicas de Inventario fallan juntas. Siguiente paso: replica set de MongoDB, réplicas de PostgreSQL y respaldos.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "La web reintenta a intervalo fijo (cada 2 s). Con muchos clientes, conviene espera creciente con variación aleatoria para no saturar al servicio que vuelve.",
+    "style": "Prrafodelista"
+  },
+  {
+    "type": "text",
+    "text": "La prueba de caída de Pedidos tuvo una carrera. En una corrida consultó la lista mientras Pedidos seguía reiniciando (lo anota el reporte final). Hay una versión corregida que espera la caída y la recuperación antes de verificar.",
+    "style": "Prrafodelista"
+  }
+]
